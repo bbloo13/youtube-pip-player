@@ -4,7 +4,7 @@
 - 링크·검색으로 직접 만든 목록(재생 큐) 관리
 - 다른 위젯(youtube-music-widget)과 같은 다크 위젯 디자인
 """
-VERSION = "20261207"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
+VERSION = "20261207.1"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
 
 import ctypes
 import ctypes.wintypes as wt
@@ -1190,6 +1190,7 @@ class App(tk.Tk):
         self.mark_lock = threading.Lock()
         self.cache = {}           # 목록 주소 -> {"t": 시각, "items": [...]}
         self.hidden = list(load_settings().get("hidden_rec", []))   # 추천에서 치운 영상
+        self.top_after = None     # 직접 새로고침한 목록 주소: 받아 오면 맨 위로
         self.load()
         self.load_cache()
         self.build()
@@ -1548,6 +1549,10 @@ class App(tk.Tk):
             self.status.set("계정 확인 중...")
             self.fetch_remote("rec", force=True)
             return
+        # 직접 누른 새로고침은 새 목록을 맨 위부터 보여 준다 (자동 갱신은 보던 위치 그대로)
+        self.top_after = self.nav_stack[-1][1] if self.nav_stack else REMOTE_URL[self.view]
+        self.lb.reset()
+        self.lb.redraw()
         if self.nav_stack:
             self.fetch_remote("pls", url=self.nav_stack[-1][1], force=True)
         else:
@@ -1634,6 +1639,9 @@ class App(tk.Tk):
     def _remote_done(self, view, target, items, err, silent):
         self.inflight.discard(target)
         showing = target == self.current_target()
+        to_top = self.top_after == target
+        if to_top:
+            self.top_after = None
         if err:
             low = err.lower()
             if "cookie" in low:
@@ -1657,6 +1665,8 @@ class App(tk.Tk):
         if showing:
             self.shown = items
             self.status.set(f"{len(items)}개 · 방금 갱신")
+            if to_top:
+                self.lb.reset()
             self.render()
         elif self.view == "queue" and not silent:
             self.status.set("✓ 계정 연동 확인됨 · '추천'·'재생목록' 탭에서 볼 수 있어요")
