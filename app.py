@@ -4,7 +4,7 @@
 - 링크·검색으로 직접 만든 목록(재생 큐) 관리
 - 다른 위젯(youtube-music-widget)과 같은 다크 위젯 디자인
 """
-VERSION = "20261123"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
+VERSION = "20261207"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
 
 import ctypes
 import ctypes.wintypes as wt
@@ -16,6 +16,7 @@ import urllib.request
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -31,6 +32,7 @@ except ImportError:         # 없으면 예전 방식(로그인 후 ⟳)으로 �
     websocket = None
 
 import resize_grips         # mpv 창 둘레의 크기 조절 띠 (같은 폴더의 resize_grips.py)
+import update_check         # 새 버전 알림 (같은 폴더의 update_check.py)
 
 def _refresh_path():
     """시작 메뉴 등으로 켜면 winget이 추가한 PATH(yt-dlp, ffmpeg, deno)가 빠져 있을 수 있어서
@@ -1204,6 +1206,13 @@ class App(tk.Tk):
         self.after(2000, lambda: threading.Thread(target=self._warm_mpv, daemon=True).start())
         self.after(1500, self.prefetch)
         self.after(8000, self.kick_mark_worker)    # 지난번에 못 올린 게 있으면 이어서
+        self.updates = update_check.UpdateCheck(
+            self, HERE, os.path.join(os.environ.get("LOCALAPPDATA", HERE), "youtube-pip-player", "update-check.json"),
+            VERSION, dict(bg=BG, border=BORDER, fg=FG, dim=FG_MUTE, accent=ACCENT, font=FONT, font_b=FONT_B,
+                          font_title=FONT_TITLE, font_small=FONT_SMALL),
+            lambda parent, text, cmd, primary: Flat(parent, text, cmd, active=primary, bg=BG,
+                                                    font=FONT_B if primary else FONT, px=12),
+            self.restart_after_update, "YouTube PIP")
         self.after(AUTO_REFRESH_SEC * 1000, self.auto_tick)
 
     def round_corners(self):
@@ -2123,6 +2132,12 @@ class App(tk.Tk):
     def stop(self):
         threading.Thread(target=lambda: mpv_ipc(["stop"]), daemon=True).start()
         self.status.set("정지")
+
+    def restart_after_update(self):
+        """업데이트를 받은 뒤: 새 버전으로 띄우고 지금 것은 닫는다"""
+        subprocess.Popen([sys.executable, os.path.join(HERE, "app.py")], cwd=HERE,
+                         creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        self.on_close()
 
     def on_close(self):
         try:

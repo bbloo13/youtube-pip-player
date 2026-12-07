@@ -36,10 +36,18 @@ pythonw app.py     # 또는 app.bat
 
 계정 목록(추천·재생목록)을 보려면 앱에서 `로그인`을 눌러 열린 Edge 창에서 구글에 로그인하세요. 로그인이 끝나면 앱이 Edge의 디버그 포트로 쿠키를 지켜보다가 스스로 감지해 창을 닫습니다. 이미 로그인된 프로필이 있으면 앱을 켤 때 자동으로 연동 처리하고, `websocket-client` 가 없으면 예전처럼 로그인 후 ⟳ 를 눌러야 합니다. 로그인 정보는 이 폴더가 아니라 `%LOCALAPPDATA%\youtube-pip-player` 에만 저장됩니다. 직접 담은 목록(`playlist.json`)도 개인 데이터라 저장소에는 올리지 않습니다.
 
+## 새 버전 알림
+
+- 켤 때(20초 뒤)와 켜 둔 동안 3시간마다 GitHub에 새 커밋이 있는지 `git fetch` 로 확인합니다. 있으면 위젯 옆에 이 위젯 색의 작은 팝업이 뜹니다.
+- [업데이트]를 누를 때만 `git pull --ff-only` 로 받고 다시 켭니다(requirements.txt 가 바뀌었으면 `pip install` 도). [나중에]를 누른 버전은 다시 띄우지 않고, 더 새 버전이 올라오면 다시 뜹니다.
+- 이 PC에 커밋하지 않은 변경이나 올리지 않은 커밋이 있으면 받지 않고 이유만 알려 줍니다. 인터넷이 없으면 조용히 넘어갑니다.
+- 코드: `update_check.py` (다른 위젯들의 updateCheck.js 와 같은 동작)
+
 ## 파일
 
 - `app.py` — 목록 앱 (tkinter) 과 mpv 제어
 - `resize_grips.py` — mpv 창 둘레의 크기 조절 띠 (Win32, 최소 크기 · 비율 유지)
+- `update_check.py` — 새 버전 알림 팝업
 - `assets/mpv/yt-pip-osc.lua` — mpv 에 얹는 컨트롤바/제목줄
 - `assets/fonts/GowunDodum-Regular.ttf` — 목록 폰트 ([Gowun Dodum](https://fonts.google.com/specimen/Gowun+Dodum), SIL Open Font License 1.1)
 
