@@ -4,7 +4,7 @@
 - 링크·검색으로 직접 만든 목록(재생 큐) 관리
 - 다른 위젯(youtube-music-widget)과 같은 다크 위젯 디자인
 """
-VERSION = "20261207.1"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
+VERSION = "20261210"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
 
 import ctypes
 import ctypes.wintypes as wt
@@ -72,6 +72,11 @@ PROFILE_ROOT = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "youtube-pip-p
 PROFILE = os.path.join(PROFILE_ROOT, "Default")
 CACHE_FILE = os.path.join(os.path.dirname(PROFILE_ROOT), "cache.json")
 AUTO_REFRESH_SEC = 300   # 자동 새로고침 주기(초)
+REC_SHOW = 50            # 추천 탭에 보여 줄 최대 개수 (⟳ 로 새로 받으면 되니까 많이 쌓아 둘 필요 없다)
+WIN_H = 480               # 목록 창 높이 (유튜브 뮤직 위젯의 높이와 같게). 폭 300 과 함께 고정이다
+HEAD_PX = 7              # 창 폭 300 에 맞춘 헤더/하단 버튼 안쪽 여백 (예전 400 폭에서는 10)
+BAR_PX = 6
+REC_FETCH = 80           # 치운 영상·라이브 방송이 빠져도 REC_SHOW 개가 남도록 조금 넉넉히 받는다
 LINKED_FLAG = os.path.join(PROFILE_ROOT, "linked.flag")  # 계정 목록을 한 번 읽어오는 데 성공하면 생김
 EDGE_CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -608,7 +613,8 @@ class RoundEntry(tk.Canvas):
     """.widget__searchInput: 둥근 입력창, 포커스 시 파란 테두리"""
 
     def __init__(self, master, bg=BG, height=30):
-        super().__init__(master, height=height, bg=bg, highlightthickness=0, bd=0)
+        # width=10: only a minimum — the default (378px) pushed the 추가/검색 button out of the row
+        super().__init__(master, width=10, height=height, bg=bg, highlightthickness=0, bd=0)
         self.h = height
         self.shape = rrect(self, 1, 1, 10, height - 1, 8, fill=BG_SOFT, outline=BORDER)
         self.entry = tk.Entry(self, bg=BG_SOFT, fg=FG, insertbackground=FG, relief="flat",
@@ -777,7 +783,8 @@ class ThumbList(tk.Canvas):
     """썸네일 + 제목(최대 2줄) 목록. 클릭/Ctrl/Shift 선택, 더블클릭, Delete, 휠 스크롤."""
 
     def __init__(self, master):
-        super().__init__(master, bg=BG, highlightthickness=0, bd=0, takefocus=1)
+        # 요청 크기는 작게: 기본값(약 265px 높이)을 요구하면, 창이 낮을 때 아래 줄(재생 버튼 등)이 잘린다. 남는 자리를 채우는 건 expand 가 한다
+        super().__init__(master, width=10, height=10, bg=BG, highlightthickness=0, bd=0, takefocus=1)
         self.rows, self.sel, self.anchor = [], set(), None
         self.off, self.hover = 0, None
         self.imgs, self.requested = {}, set()
@@ -1166,7 +1173,7 @@ class App(tk.Tk):
         self.configure(bg=BG)
         self.overrideredirect(True)
         self.attributes("-alpha", 0.96)
-        self.geometry("400x640+80+80")
+        self.geometry(f"300x{WIN_H}+80+80")
         self.minsize(300, 200)
 
         self.queue = []
@@ -1253,15 +1260,15 @@ class App(tk.Tk):
         for w in (head, title, title2):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
-        self.btn_close = Flat(head, "✕", self.on_close)
+        self.btn_close = Flat(head, "✕", self.on_close, px=HEAD_PX)
         self.btn_close.pack(side="right")
-        self.btn_mini = Flat(head, "─", self.toggle_mini)
+        self.btn_mini = Flat(head, "─", self.toggle_mini, px=HEAD_PX)
         self.btn_mini.pack(side="right")
-        self.btn_pin = Flat(head, "고정", self.toggle_pin)
+        self.btn_pin = Flat(head, "고정", self.toggle_pin, px=HEAD_PX)
         self.btn_pin.pack(side="right")
-        self.btn_refresh = Flat(head, "⟳", self.refresh_remote)
+        self.btn_refresh = Flat(head, "⟳", self.refresh_remote, px=HEAD_PX)
         self.btn_refresh.pack(side="right")
-        self.btn_login = Flat(head, "로그인", self.login, fg=ACCENT)
+        self.btn_login = Flat(head, "로그인", self.login, fg=ACCENT, px=HEAD_PX)
         self.update_login_btn()
         self.btn_login.pack(side="right")
 
@@ -1290,8 +1297,9 @@ class App(tk.Tk):
 
         self.status = tk.StringVar(value="링크(영상·재생목록·채널) 또는 검색어를 입력하세요")
         self.status_lbl = tk.Label(self.body, textvariable=self.status, font=FONT_SMALL,
-                                   fg=FG_BLUE, bg=BG, anchor="w")
+                                   fg=FG_BLUE, bg=BG, anchor="w", justify="left")
         self.status_lbl.pack(fill="x", padx=pad, pady=(4, 2))
+        self.status_lbl.bind("<Configure>", lambda e: self.status_lbl.config(wraplength=max(e.width - 2, 120)))
 
         mid = tk.Frame(self.body, bg=BG)
         mid.pack(fill="both", expand=True, padx=pad - 4, pady=(0, 6))
@@ -1314,13 +1322,13 @@ class App(tk.Tk):
         self.bar = tk.Frame(self.body, bg=BG)
         self.bar.pack(fill="x", padx=pad - 4, pady=(0, 10))
         self.edit_btns = []
-        Flat(self.bar, "▶ 전체", self.play_all, fg=ACCENT).pack(side="left")
-        Flat(self.bar, "▶ 선택부터", self.play_from_selected, fg=ACCENT).pack(side="left")
-        Flat(self.bar, "■", self.stop).pack(side="left")
-        self.btn_toqueue = Flat(self.bar, "＋ 내 목록에 담기", self.to_queue, fg=ACCENT)
+        Flat(self.bar, "▶ 전체", self.play_all, fg=ACCENT, px=BAR_PX).pack(side="left")
+        Flat(self.bar, "▶ 선택부터", self.play_from_selected, fg=ACCENT, px=BAR_PX).pack(side="left")
+        Flat(self.bar, "■", self.stop, px=BAR_PX).pack(side="left")
+        self.btn_toqueue = Flat(self.bar, "＋ 내 목록에 담기", self.to_queue, fg=ACCENT, px=BAR_PX)
         for text, cmd in [("비우기", self.clear), ("삭제", self.remove),
                           ("▼", lambda: self.move(1)), ("▲", lambda: self.move(-1))]:
-            b = Flat(self.bar, text, cmd)
+            b = Flat(self.bar, text, cmd, px=BAR_PX)
             b.pack(side="right")
             self.edit_btns.append(b)
 
@@ -1569,6 +1577,7 @@ class App(tk.Tk):
             self.cache = {}
         for view, url in REMOTE_URL.items():
             if url in self.cache:
+                self.cache[url]["items"] = self.trim_rec(view, self.cache[url]["items"])   # 예전에 200개 받아 둔 것도 줄인다
                 self.remote[view] = self.cache[url]["items"]
 
     def save_cache(self):
@@ -1625,13 +1634,14 @@ class App(tk.Tk):
             if self.login_opened:
                 close_profile_edge()
                 self.login_opened = False
+            limit = REC_FETCH if view == "rec" else 200
             try:
-                items = fetch_entries(target, auth=True, limit=200, skip_live=(view == "rec"))
+                items = fetch_entries(target, auth=True, limit=limit, skip_live=(view == "rec"))
             except Exception as e:
                 if "cookie" not in str(e).lower():
                     raise
                 close_profile_edge()   # 앱 전용 Edge 창이 쿠키를 잡고 있었다면 닫고 한 번 더
-                items = fetch_entries(target, auth=True, limit=200, skip_live=(view == "rec"))
+                items = fetch_entries(target, auth=True, limit=limit, skip_live=(view == "rec"))
         except Exception as e:
             err = str(e)
         self.after(0, lambda: self._remote_done(view, target, items, err, silent))
@@ -1658,6 +1668,7 @@ class App(tk.Tk):
             return
         self.set_linked(True)
         self.kick_mark_worker()
+        items = self.trim_rec(view, items)
         self.cache[target] = {"t": time.time(), "items": items}
         self.save_cache()
         if view in REMOTE_URL and target == REMOTE_URL[view]:
@@ -1867,6 +1878,13 @@ class App(tk.Tk):
             self.lb.row_btns = []
         else:
             self.lb.row_btns = [add]
+
+    def trim_rec(self, view, items):
+        """추천 탭은 치운 영상을 뺀 REC_SHOW 개까지만 둔다 (다른 탭은 그대로)"""
+        if view != "rec":
+            return items
+        hid = set(self.hidden)
+        return [x for x in items if x[1] not in hid][:REC_SHOW]
 
     def hide_rec(self, url):
         if url not in self.hidden:
