@@ -255,12 +255,40 @@ end)
 
 mp.observe_property("pause", "bool", function() if st.visible then draw() end end)
 mp.observe_property("volume", "number", function() if st.visible then draw() end end)
--- 미리 받아 두는 양: 영상 길이의 1/10 (최소 10초, 최대 60초). 용량 상한은 mpv 옵션(16MiB)이 따로 막는다
+-- 소리 자동 복구: 영상과 소리를 따로 받아(audio-file) 합쳐서 트는데, 소리 파일을 여는 순간 한 번 실패하면
+-- 소리 트랙 없이 영상만 나온다. 파일이 열리고 3초 뒤에도 소리 트랙이 없으면 같은 소리 주소를 다시 붙인다 (최대 3번).
+-- 처음부터 소리 파일이 없는 영상(소리가 영상에 들어 있음)은 건드리지 않는다.
+local audio_timer = nil
+
+local function has_audio_track()
+    for _, t in ipairs(mp.get_property_native("track-list") or {}) do
+        if t.type == "audio" then return true end
+    end
+    return false
+end
+
+local function heal_audio(tries)
+    audio_timer = nil
+    local files = mp.get_property_native("audio-files") or {}
+    if #files == 0 or has_audio_track() then return end
+    if tries >= 3 then
+        mp.msg.warn("yt-pip: audio track still missing after " .. tries .. " retries")
+        return
+    end
+    mp.msg.warn("yt-pip: audio track missing, re-adding external audio (try " .. (tries + 1) .. ")")
+    mp.commandv("audio-add", files[1], "select")
+    audio_timer = mp.add_timeout(3, function() heal_audio(tries + 1) end)
+end
+
+-- 미리 받아 두는 양: 영상 길이의 1/10 (최소 10초, 최대 60초). 위치를 멀리 옮길 때 영상이 멈추지 않게 하는 건
+-- 시간이 아니라 mpv 옵션(app.py 의 demuxer-max-bytes 256MiB)이다. 길이를 줄여도 상한은 그대로다.
 mp.register_event("file-loaded", function()
     local d = mp.get_property_number("duration") or 0
     if d > 0 then
         mp.set_property_number("demuxer-readahead-secs", math.max(10, math.min(60, d / 10)))
     end
+    if audio_timer then audio_timer:kill() end
+    audio_timer = mp.add_timeout(3, function() heal_audio(0) end)
     poke()
 end)
 mp.register_event("shutdown", function() overlay:remove() end)

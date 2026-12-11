@@ -4,7 +4,7 @@
 - 링크·검색으로 직접 만든 목록(재생 큐) 관리
 - 다른 위젯(youtube-music-widget)과 같은 다크 위젯 디자인
 """
-VERSION = "20261211"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
+VERSION = "20261212"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
 
 import ctypes
 import ctypes.wintypes as wt
@@ -248,12 +248,12 @@ MPV_ARGS = [
     "--border=no",                # 기본 윈도우 제목줄 제거 (제목줄은 Lua 컨트롤바에서 직접 그림)
     "--autofit=30%",
     "--geometry=0%:0%",                # 화면 왼쪽 위에 열기
-    # 램 절약: 지난 구간 버퍼는 작게 제한. 앞쪽 버퍼를 16MiB/20초로 줄이면 재생 위치를 멀리 옮길 때
-    # 영상만 멈추고 소리만 나온다(화면 캡처로 확인). 256MiB/60초부터 안 멈춘다.
-    # 256MiB 는 상한일 뿐이고 실제로는 60초치만 받는다.
+    # 램 절약: 지난 구간 버퍼는 작게 제한. 앞쪽 상한을 16MiB 로 줄이면 재생 위치를 멀리 옮길 때
+    # 영상만 멈추고 소리만 나온다(화면 캡처로 확인). 256MiB 부터 안 멈춘다. 상한일 뿐이고 실제로는
+    # 미리 받는 시간(readahead, 영상이 열릴 때 Lua 가 길이에 맞춰 10~60초로 다시 정함)만큼만 받는다.
     "--demuxer-max-bytes=256MiB",
     "--demuxer-max-back-bytes=4MiB",
-    "--demuxer-readahead-secs=60",
+    "--demuxer-readahead-secs=20",
     "--player-operation-mode=cplayer",   # 인자 없이 켜면 빈 창이 뜨는 pseudo-gui 모드가 되므로 끔
     "--force-window=no",
     "--vo=gpu",                   # gpu-next 보다 램을 덜 씀
