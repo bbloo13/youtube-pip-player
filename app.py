@@ -4,7 +4,7 @@
 - 링크·검색으로 직접 만든 목록(재생 큐) 관리
 - 다른 위젯(youtube-music-widget)과 같은 다크 위젯 디자인
 """
-VERSION = "20261212"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
+VERSION = "20261214"     # 날짜 버전 (youtube-music-widget 과 같은 방식)
 
 import ctypes
 import ctypes.wintypes as wt
@@ -73,6 +73,7 @@ PROFILE = os.path.join(PROFILE_ROOT, "Default")
 CACHE_FILE = os.path.join(os.path.dirname(PROFILE_ROOT), "cache.json")
 AUTO_REFRESH_SEC = 300   # 자동 새로고침 주기(초)
 REC_SHOW = 50            # 추천 탭에 보여 줄 최대 개수 (⟳ 로 새로 받으면 되니까 많이 쌓아 둘 필요 없다)
+WINDOW_TITLE = "YouTube PIP"   # 창 제목. 두 번째로 켰을 때 켜져 있는 창을 이 제목으로 찾는다
 WIN_H = 480               # 목록 창 높이 (유튜브 뮤직 위젯의 높이와 같게). 폭 300 과 함께 고정이다
 HEAD_PX = 7              # 창 폭 300 에 맞춘 헤더/하단 버튼 안쪽 여백 (예전 400 폭에서는 10)
 BAR_PX = 6
@@ -1171,7 +1172,7 @@ class MiniPlayer(tk.Frame):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("YouTube PIP")
+        self.title(WINDOW_TITLE)
         self.configure(bg=BG)
         self.overrideredirect(True)
         self.attributes("-alpha", 0.96)
@@ -2165,7 +2166,8 @@ class App(tk.Tk):
 
     def restart_after_update(self):
         """업데이트를 받은 뒤: 새 버전으로 띄우고 지금 것은 닫는다"""
-        subprocess.Popen([sys.executable, os.path.join(HERE, "app.py")], cwd=HERE,
+        # --restarted: 지금 것이 닫히는 동안 잠깐 기다렸다가 켜진다 (아래 acquire_single_instance)
+        subprocess.Popen([sys.executable, os.path.join(HERE, "app.py"), "--restarted"], cwd=HERE,
                          creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         self.on_close()
 
@@ -2180,5 +2182,52 @@ class App(tk.Tk):
         self.destroy()
 
 
-if __name__ == "__main__":
+# ---------------- 한 번에 하나만 켜기 ----------------
+# 시작 메뉴 바로 가기를 한 번 더 누르면 새 창이 하나 더 뜨고, 두 번째 것이 mpv 대기 창·시청 기록 올리기까지
+# 또 건드렸다. 이름 붙은 뮤텍스로 이미 켜진 게 있는지 보고, 있으면 그 창을 앞으로 가져온 뒤 그냥 끝낸다.
+SINGLE_MUTEX = "Local\\youtube-pip-player.single-instance"
+_single_handle = None      # 켜져 있는 동안 핸들을 쥐고 있어야 한다 (프로세스가 끝나면 윈도우가 알아서 풀어 준다)
+
+
+def acquire_single_instance(wait_sec=0):
+    """내가 첫 번째면 True. 이미 켜져 있으면 False. 업데이트 직후 재시작처럼 앞 프로세스가 막 닫히는 중일 때는
+    wait_sec 초까지 풀리기를 기다린다."""
+    global _single_handle
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    end = time.time() + wait_sec
+    while True:
+        h = k32.CreateMutexW(None, False, SINGLE_MUTEX)
+        if not h:
+            return True            # 뮤텍스를 못 만드는 환경이면 막지 말고 그냥 켠다
+        if ctypes.get_last_error() != 183:      # 183 = ERROR_ALREADY_EXISTS
+            _single_handle = h
+            return True
+        k32.CloseHandle(h)
+        if time.time() >= end:
+            return False
+        time.sleep(0.2)
+
+
+def raise_running_instance():
+    """이미 켜져 있는 PIP 창을 찾아 앞으로 가져온다 (막 켜지는 중이면 창이 뜰 때까지 잠깐 기다린다)"""
+    u = ctypes.windll.user32
+    for _ in range(15):
+        hwnd = u.FindWindowW("TkTopLevel", WINDOW_TITLE) or u.FindWindowW(None, WINDOW_TITLE)
+        if hwnd:
+            u.ShowWindow(hwnd, 9 if u.IsIconic(hwnd) else 5)     # SW_RESTORE / SW_SHOW
+            u.SetForegroundWindow(hwnd)
+            return
+        time.sleep(0.2)
+
+
+def main():
+    if not acquire_single_instance(10 if "--restarted" in sys.argv else 0):
+        raise_running_instance()
+        return
     App().mainloop()
+
+
+if __name__ == "__main__":
+    main()
